@@ -1,0 +1,25 @@
+#!/usr/bin/env zsh
+# deletes local branches already merged into origin's default branch (master/main, detected
+# dynamically so this works the same on every repo).
+#
+# a regular merge commit keeps the branch's original SHA, so ancestry (`git branch --merged`)
+# finds it directly. GitHub squash-merge and GitLab's rebase/semi-linear merge rewrite the
+# commit, so ancestry alone misses those even though they were really merged -- for those we
+# fall back to the branch's upstream being "gone" (deleted on origin after merge), which only
+# means something if the forge is set to delete the source branch on merge. That fallback is a
+# heuristic, not a guarantee, so it force-deletes (-D) instead of the safe (-d): recoverable via
+# `git reflog` + `git branch <name> <sha>` if a branch was gone for some other reason.
+
+git-clean-merged() {
+  git fetch --prune || return 1
+  local default current
+  default=$(git symbolic-ref refs/remotes/origin/HEAD | sed 's@^refs/remotes/origin/@@')
+  current=$(git branch --show-current)
+
+  git branch --merged "origin/$default" | sed 's/^\* //' \
+    | grep -vxE "${default}|${current}" | xargs git branch -d
+
+  git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads/ \
+    | awk '$2=="[gone]"{print $1}' | grep -vxE "${default}|${current}" \
+    | xargs git branch -D
+}
